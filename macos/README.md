@@ -18,10 +18,29 @@ cd macos
 ```bash
 GBNM="GBN Maker.app/Contents/MacOS/gbnmaker"
 "$GBNM" --info FW.bin [--dump-image bg.png]
-"$GBNM" --bin FW.bin [--pic bg.png] [--colors work,sleep,shut,info,warn] [-o OUT.gbn]
+"$GBNM" --bin FW.bin [--pic bg.png [--scale fill|fit|stretch|crop]] [--colors work,sleep,shut,info,warn] [-o OUT.gbn]
 ```
 
+`--scale` controls images that are not 320x240 (GUI: drop-down next to the image field):
+`fill` (default) covers the screen and centre-crops, `fit` letterboxes with black bars,
+`stretch` ignores aspect ratio, `crop` is the original tool's behaviour (top-left, no scaling).
+Transparent pixels are composited over black.
+
 Colours are `RRGGBB` hex. Without `--colors` the firmware colours are left untouched.
+
+## Validation
+
+Inputs are checked before anything is written. A raw firmware must be at least `0x5A200` bytes
+(enough for the style block and background) and at most 1 MiB. A `.gbn` input must have valid magic words,
+terminator, a length that matches the file, and a CRC that matches the body, so truncated or corrupted
+files are rejected with a specific message.
+
+## Tests
+
+```bash
+./test.sh                                    # 49 self-checking tests, Command Line Tools only
+GBN_TEST_FW=/path/FW.bin ./test.sh           # also round-trips a real firmware
+```
 
 ## Format (recovered from the original)
 

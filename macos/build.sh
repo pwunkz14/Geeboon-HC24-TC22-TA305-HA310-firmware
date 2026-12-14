@@ -3,7 +3,7 @@
 set -euo pipefail
 APP="GBN Maker.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-/usr/bin/swiftc -O -target arm64-apple-macos12.0 Sources/GBNCore.swift Sources/main.swift -o "$APP/Contents/MacOS/gbnmaker"
+/usr/bin/swiftc -O -target arm64-apple-macos12.0 Sources/GBNCore.swift Sources/ImageTools.swift Sources/main.swift -o "$APP/Contents/MacOS/gbnmaker"
 cp Sources/help.png "$APP/Contents/Resources/help.png"
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

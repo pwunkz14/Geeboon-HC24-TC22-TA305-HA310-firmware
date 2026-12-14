@@ -53,14 +53,50 @@ enum GBN {
         return crc
     }
 
-    /// Input may be .bin/.hex (raw, original behaviour) or .gbn (first 2048 bytes are the header).
+    static let maxFirmwareSize = 1 << 20   // sanity bound; real images are ~400 KB
+
+    struct Header: Equatable {
+        var x1, x2, crc, version, length, end: UInt32
+    }
+
+    private static func le32(_ b: [UInt8], _ o: Int) -> UInt32 {
+        UInt32(b[o]) | UInt32(b[o + 1]) << 8 | UInt32(b[o + 2]) << 16 | UInt32(b[o + 3]) << 24
+    }
+
+    /// Checks that a raw firmware image can hold the style block and background image.
+    static func validateFirmware(_ fw: [UInt8]) throws {
+        let need = imageOffset + imageBytes
+        guard fw.count >= need else {
+            throw Failure("Firmware too small: \(fw.count) bytes, need at least \(need) "
+                + "(style block at 0x\(String(styleOffset, radix: 16)), background 0x\(String(imageOffset, radix: 16))..0x\(String(need, radix: 16))). Is this a Geeboon firmware .bin?")
+        }
+        guard fw.count <= maxFirmwareSize else {
+            throw Failure("Firmware too large: \(fw.count) bytes (limit \(maxFirmwareSize)). Wrong file?")
+        }
+    }
+
+    /// Parses and verifies a .gbn container: magic words, length, CRC. Returns header and firmware body.
+    static func parseGBN(_ bytes: [UInt8]) throws -> (header: Header, body: [UInt8]) {
+        guard bytes.count > headerSize else { throw Failure("Not a .gbn: \(bytes.count) bytes, header alone is \(headerSize)") }
+        let h = Header(x1: le32(bytes, 0), x2: le32(bytes, 4), crc: le32(bytes, 8), version: le32(bytes, 12),
+                       length: le32(bytes, 16), end: le32(bytes, 20))
+        guard h.x1 == x1, h.x2 == x2 else { throw Failure("Not a .gbn: bad magic (0x\(String(h.x1, radix: 16)), 0x\(String(h.x2, radix: 16)))") }
+        guard h.end == 0xFFFF_FFFF else { throw Failure("Bad .gbn header terminator 0x\(String(h.end, radix: 16))") }
+        let body = Array(bytes[headerSize...])
+        guard Int(h.length) == body.count else { throw Failure(".gbn length mismatch: header says \(h.length), file has \(body.count) bytes (truncated?)") }
+        let actual = crc(body)
+        guard actual == h.crc else {
+            throw Failure(".gbn CRC mismatch: header 0x\(String(h.crc, radix: 16, uppercase: true)), computed 0x\(String(actual, radix: 16, uppercase: true)) (corrupted file)")
+        }
+        return (h, body)
+    }
+
+    /// Input may be .bin/.hex (raw, original behaviour) or .gbn (header verified, then stripped).
     static func loadFirmware(_ url: URL) throws -> [UInt8] {
         var bytes: [UInt8]
         do { bytes = [UInt8](try Data(contentsOf: url)) } catch { throw Failure("打开固件错误: \(error.localizedDescription)") }
-        if url.pathExtension.lowercased().contains("gbn") {
-            guard bytes.count > headerSize else { throw Failure("File too short for .gbn") }
-            bytes.removeFirst(headerSize)
-        }
+        if url.pathExtension.lowercased().contains("gbn") { bytes = try parseGBN(bytes).body }
+        try validateFirmware(bytes)
         return bytes
     }
 
@@ -87,6 +123,7 @@ enum GBN {
 
     /// rgb: 320x240 packed RGB. style: nil leaves the firmware colours untouched.
     static func build(firmware fwIn: [UInt8], rgb: [UInt8]?, style: Style?) throws -> [UInt8] {
+        try validateFirmware(fwIn)
         var fw = fwIn
         if let rgb {
             guard rgb.count == width * height * 3 else { throw Failure("Image must be 320x240") }

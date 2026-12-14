@@ -3,36 +3,6 @@ import ImageIO
 
 // MARK: - image helpers
 
-func rgbBytes(from cg: CGImage) throws -> [UInt8] {
-    guard cg.width >= GBN.width, cg.height >= GBN.height else {
-        throw GBN.Failure("Image is \(cg.width)x\(cg.height); need at least 320x240 (design size is 320x240)")
-    }
-    var px = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
-    let ok = px.withUnsafeMutableBytes { buf -> Bool in
-        guard let ctx = CGContext(data: buf.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8,
-                                  bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-        return true
-    }
-    guard ok else { throw GBN.Failure("Cannot read image") }
-    var out = [UInt8](); out.reserveCapacity(GBN.width * GBN.height * 3)
-    for y in 0..<GBN.height {
-        for x in 0..<GBN.width {
-            let o = (y * cg.width + x) * 4
-            let a = Int(px[o + 3])
-            for c in 0..<3 { out.append(a == 0 || a == 255 ? px[o + c] : UInt8(min(255, Int(px[o + c]) * 255 / a))) }
-        }
-    }
-    return out
-}
-
-func loadCGImage(_ url: URL) throws -> CGImage {
-    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil)
-    else { throw GBN.Failure("Cannot open image \(url.path)") }
-    return img
-}
-
 func nsImage(fromRGB rgb: [UInt8]) -> NSImage? {
     var rgba = [UInt8](); rgba.reserveCapacity(rgb.count / 3 * 4)
     for i in stride(from: 0, to: rgb.count, by: 3) { rgba += [rgb[i], rgb[i + 1], rgb[i + 2], 255] }
@@ -76,12 +46,13 @@ func runCLI(_ args: [String]) -> Int32 {
             return 0
         }
         guard let bin = arg("--bin") else {
-            FileHandle.standardError.write(Data("usage: gbnmaker --bin FW [--pic IMG] [--colors work,sleep,shut,info,warn (RRGGBB)] [-o OUT.gbn]\n       gbnmaker --info FW [--dump-image out.png]\n".utf8))
+            FileHandle.standardError.write(Data("usage: gbnmaker --bin FW [--pic IMG [--scale fill|fit|stretch|crop]] [--colors work,sleep,shut,info,warn (RRGGBB)] [-o OUT.gbn]\n       gbnmaker --info FW [--dump-image out.png]\n".utf8))
             return 2
         }
         let fw = try GBN.loadFirmware(URL(fileURLWithPath: bin))
         let pic = arg("--pic")
-        let rgb = try pic.map { try rgbBytes(from: loadCGImage(URL(fileURLWithPath: $0))) }
+        guard let mode = ScaleMode(rawValue: arg("--scale") ?? "fill") else { throw GBN.Failure("--scale must be one of: " + ScaleMode.allCases.map(\.rawValue).joined(separator: ", ")) }
+        let rgb = try pic.map { try ImageTools.rgbBytes(from: ImageTools.load(URL(fileURLWithPath: $0)), mode: mode) }
         var style: GBN.Style?
         if let cs = arg("--colors") {
             let parts = cs.split(separator: ",").map(String.init)
@@ -107,6 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     let changeText = NSButton(checkboxWithTitle: "Change text color / 修改颜色", target: nil, action: nil)
     var hexFields = [NSTextField](), wells = [NSColorWell]()
     var currentRGB: [UInt8]?       // nil = background not modified
+    var currentCG: CGImage?        // source image, re-rendered when the scale mode changes
+    let scalePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     var firmwareURL: URL?
     var helpWindow: NSWindow?
 
@@ -139,6 +112,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         label("Background Image 图片文件", NSRect(x: 20, y: 190, width: 200, height: 18))
         picField.frame = NSRect(x: 20, y: 160, width: 520, height: 24); v.addSubview(picField)
         button("…", NSRect(x: 550, y: 160, width: 50, height: 26), #selector(selectPic))
+        scalePopup.frame = NSRect(x: 610, y: 160, width: 120, height: 26)
+        scalePopup.addItems(withTitles: ScaleMode.allCases.map(\.rawValue)); scalePopup.target = self
+        scalePopup.action = #selector(scaleChanged); scalePopup.toolTip = "How to fit images that are not 320×240"
+        v.addSubview(scalePopup)
         label("Firmware 原始固件", NSRect(x: 20, y: 120, width: 200, height: 18))
         binField.frame = NSRect(x: 20, y: 90, width: 520, height: 24); v.addSubview(binField)
         button("…", NSRect(x: 550, y: 90, width: 50, height: 26), #selector(selectBin))
@@ -160,14 +137,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         return p.runModal() == .OK ? p.url : nil
     }
 
+    var scaleMode: ScaleMode { ScaleMode(rawValue: scalePopup.titleOfSelectedItem ?? "") ?? .fill }
+
+    func renderPicture() throws {
+        guard let cg = currentCG else { return }
+        currentRGB = try ImageTools.rgbBytes(from: cg, mode: scaleMode)
+        imageView.image = nsImage(fromRGB: currentRGB!)
+    }
+
     @objc func selectPic() {
         guard let u = open(["png", "jpg", "jpeg", "gif", "bmp", "jfif"]) else { return }
         do {
-            let cg = try loadCGImage(u)
-            currentRGB = try rgbBytes(from: cg)
+            currentCG = try ImageTools.load(u)
+            try renderPicture()
             picField.stringValue = u.path
-            imageView.image = nsImage(fromRGB: currentRGB!)
         } catch { alert("错误 Error", "\(error)") }
+    }
+
+    @objc func scaleChanged() {
+        do { try renderPicture() } catch { alert("错误 Error", "\(error)") }
     }
 
     @objc func selectBin() {
@@ -177,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             let st = try GBN.readStyle(fw)
             firmwareURL = u; binField.stringValue = u.path
             for i in 0..<5 { hexFields[i].stringValue = hex6(st.colors[i]); wells[i].color = nsColor(st.colors[i]) }
-            if picField.stringValue.isEmpty { currentRGB = nil; imageView.image = nsImage(fromRGB: try GBN.readImage(fw)) }
+            if picField.stringValue.isEmpty { currentRGB = nil; currentCG = nil; imageView.image = nsImage(fromRGB: try GBN.readImage(fw)) }
         } catch { alert("打开固件错误 Error", "\(error)") }
     }
 
