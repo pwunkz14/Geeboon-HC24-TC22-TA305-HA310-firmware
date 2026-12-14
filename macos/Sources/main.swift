@@ -121,11 +121,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         button("…", NSRect(x: 550, y: 90, width: 50, height: 26), #selector(selectBin))
         button("Make New Firmware 生成固件", NSRect(x: 450, y: 30, width: 250, height: 36), #selector(make))
         button("Help 帮助", NSRect(x: 20, y: 30, width: 100, height: 30), #selector(showHelp))
-        let hint = NSTextField(labelWithString: "Select firmware (.bin/.hex/.gbn), optionally a 320×240 image, then Make.")
-        hint.frame = NSRect(x: 140, y: 36, width: 300, height: 18); hint.font = .systemFont(ofSize: 10); v.addSubview(hint)
+        let hint = NSTextField(wrappingLabelWithString: "Pick firmware (.bin/.hex/.gbn) and optionally an image, then Make.")
+        hint.frame = NSRect(x: 130, y: 30, width: 305, height: 30); hint.font = .systemFont(ofSize: 10); v.addSubview(hint)
 
         w.center(); w.makeKeyAndOrderFront(nil); window = w
         NSApp.activate(ignoringOtherApps: true)
+        // Headless check: GBN_SNAPSHOT=out.png [GBN_PRELOAD_BIN=fw] [GBN_PRELOAD_PIC=img] [GBN_SCALE=mode]
+        let env = ProcessInfo.processInfo.environment
+        if let out = env["GBN_SNAPSHOT"] {
+            NSApp.appearance = NSAppearance(named: .aqua)
+            DispatchQueue.main.async {
+                if let m = env["GBN_SCALE"] { self.scalePopup.selectItem(withTitle: m) }
+                if let b = env["GBN_PRELOAD_BIN"] { self.loadBin(URL(fileURLWithPath: b)) }
+                if let p = env["GBN_PRELOAD_PIC"] { self.loadPic(URL(fileURLWithPath: p)) }
+                self.window.displayIfNeeded()
+                let v = self.window.contentView!
+                if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
@@ -147,6 +164,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     @objc func selectPic() {
         guard let u = open(["png", "jpg", "jpeg", "gif", "bmp", "jfif"]) else { return }
+        loadPic(u)
+    }
+
+    func loadPic(_ u: URL) {
         do {
             currentCG = try ImageTools.load(u)
             try renderPicture()
@@ -160,6 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     @objc func selectBin() {
         guard let u = open(["gbn", "bin", "hex"]) else { return }
+        loadBin(u)
+    }
+
+    func loadBin(_ u: URL) {
         do {
             let fw = try GBN.loadFirmware(u)
             let st = try GBN.readStyle(fw)
