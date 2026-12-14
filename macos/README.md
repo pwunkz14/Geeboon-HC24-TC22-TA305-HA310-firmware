@@ -38,8 +38,8 @@ files are rejected with a specific message.
 ## Tests
 
 ```bash
-./test.sh                                    # 49 self-checking tests, Command Line Tools only
-GBN_TEST_FW=/path/FW.bin ./test.sh           # also round-trips a real firmware
+./test.sh                                    # 48 self-checking tests, Command Line Tools only
+GBN_TEST_FW=/path/FW.bin ./test.sh           # +1 check: round-trips a real firmware
 ```
 
 ## Format (recovered from the original)
