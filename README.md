@@ -132,3 +132,7 @@ text### 5. Complete the Update
 
 [Instagram](https://www.instagram.com/3lectro.crashvibes)
 
+
+## macOS
+
+Native Apple Silicon port of GBN_MAKER (background/colour customisation): see [macos/README.md](macos/README.md).
