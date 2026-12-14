@@ -4,6 +4,10 @@
 <dict>
 	<key>files</key>
 	<dict>
+		<key>Resources/AppIcon.icns</key>
+		<data>
+		XqfRmN/CR/xROdF7/MtwwE9k00U=
+		</data>
 		<key>Resources/help.png</key>
 		<data>
 		PKTmcM/pqSkggu3hjbbws3XTBU0=
@@ -11,6 +15,13 @@
 	</dict>
 	<key>files2</key>
 	<dict>
+		<key>Resources/AppIcon.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			W6gpVf/j+eyDOlg7jC/KC/to+KyxvaevlgO6ALftHho=
+			</data>
+		</dict>
 		<key>Resources/help.png</key>
 		<dict>
 			<key>hash2</key>
